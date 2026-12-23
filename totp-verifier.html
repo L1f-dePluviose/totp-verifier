@@ -389,7 +389,7 @@
       height: 100%;
       border-radius: 999px;
       background: var(--accent);
-      transition: none;
+      transition: width 200ms linear;
       will-change: width;
     }
 
@@ -975,7 +975,9 @@
 
       const STORAGE_KEY = 'offline-totp-v1';
       const PERIOD = 30;
-      const NEXT_COPY_GUARD_SECONDS = 2;
+      const CURRENT_COPY_GUARD_SECONDS = 2;
+      const PROGRESS_UPDATE_MS = 1000;
+      const PROGRESS_ALIGN_OFFSET_MS = 24;
       const DEFAULT_THEME = '#4f46e5';
       const MAX_NAME_LENGTH = 40;
       const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -1370,6 +1372,7 @@
         computeToken += 1;
         codes = null;
         renderLoadingCodes();
+        updateProgress();
         tick();
       }
 
@@ -1410,55 +1413,71 @@
         });
       }
 
-      function tick() {
-        const seconds = Date.now() / 1000;
-        const counter = Math.floor(seconds / PERIOD);
-        const remaining = PERIOD - (seconds - counter * PERIOD);
+      // The progress bar is presentation only: it samples Date.now() once per
+      // second and lets the CSS width transition carry the motion between samples.
+      function updateProgress() {
         const hasActive = Boolean(active);
-
-        if (hasActive) {
-          ensureCodes(counter);
-          const percent = Math.max(0, Math.min(100, (remaining / PERIOD) * 100));
-          ui.progressFill.style.width = percent.toFixed(3) + '%';
-          const secondsLeft = Math.max(1, Math.ceil(remaining));
-          if (ui.progressBar.getAttribute('aria-valuenow') !== String(secondsLeft)) {
-            ui.progressBar.setAttribute('aria-valuenow', String(secondsLeft));
-          }
-          const valueText = '剩余约 ' + secondsLeft + ' 秒';
-          if (ui.progressBar.getAttribute('aria-valuetext') !== valueText) {
-            ui.progressBar.setAttribute('aria-valuetext', valueText);
-          }
-        } else {
-          ui.progressFill.style.width = '0%';
+        if (!hasActive) {
+          if (ui.progressFill.style.width !== '0%') ui.progressFill.style.width = '0%';
           if (ui.progressBar.getAttribute('aria-valuenow') !== '0') {
             ui.progressBar.setAttribute('aria-valuenow', '0');
           }
           if (ui.progressBar.getAttribute('aria-valuetext') !== '未选择密钥') {
             ui.progressBar.setAttribute('aria-valuetext', '未选择密钥');
           }
+          return;
         }
+
+        const seconds = Date.now() / 1000;
+        const counter = Math.floor(seconds / PERIOD);
+        const remaining = PERIOD - (seconds - counter * PERIOD);
+        const percent = Math.max(0, Math.min(100, (remaining / PERIOD) * 100));
+        ui.progressFill.style.width = percent.toFixed(3) + '%';
+
+        const secondsLeft = Math.max(1, Math.ceil(remaining));
+        if (ui.progressBar.getAttribute('aria-valuenow') !== String(secondsLeft)) {
+          ui.progressBar.setAttribute('aria-valuenow', String(secondsLeft));
+        }
+        const valueText = '剩余约 ' + secondsLeft + ' 秒';
+        if (ui.progressBar.getAttribute('aria-valuetext') !== valueText) {
+          ui.progressBar.setAttribute('aria-valuetext', valueText);
+        }
+      }
+
+      function tick() {
+        const seconds = Date.now() / 1000;
+        const counter = Math.floor(seconds / PERIOD);
+        const remaining = PERIOD - (seconds - counter * PERIOD);
+        const hasActive = Boolean(active);
+
+        if (hasActive) ensureCodes(counter);
 
         if (ui.copyCurrent.disabled !== !hasActive) ui.copyCurrent.disabled = !hasActive;
-        const currentTitle = hasActive ? '' : '请先确认或选择一个密钥';
+        if (ui.copyNext.disabled !== !hasActive) ui.copyNext.disabled = !hasActive;
+
+        // Only the current code is about to become invalid. Dim its copy
+        // button near the boundary; copying the next code is always safe.
+        const currentGuarded = hasActive && remaining <= CURRENT_COPY_GUARD_SECONDS;
+        if (ui.copyCurrent.classList.contains('is-guarded') !== currentGuarded) {
+          ui.copyCurrent.classList.toggle('is-guarded', currentGuarded);
+        }
+        if (currentGuarded) {
+          if (ui.copyCurrent.getAttribute('aria-disabled') !== 'true') {
+            ui.copyCurrent.setAttribute('aria-disabled', 'true');
+          }
+        } else if (ui.copyCurrent.hasAttribute('aria-disabled')) {
+          ui.copyCurrent.removeAttribute('aria-disabled');
+        }
+        const currentTitle = !hasActive
+          ? '请先确认或选择一个密钥'
+          : currentGuarded
+            ? '当前码即将失效，请复制下一码'
+            : '';
         if (ui.copyCurrent.title !== currentTitle) ui.copyCurrent.title = currentTitle;
 
-        const guarded = hasActive && remaining <= NEXT_COPY_GUARD_SECONDS;
-        if (ui.copyNext.classList.contains('is-guarded') !== guarded) {
-          ui.copyNext.classList.toggle('is-guarded', guarded);
-        }
-        if (guarded) {
-          if (ui.copyNext.getAttribute('aria-disabled') !== 'true') {
-            ui.copyNext.setAttribute('aria-disabled', 'true');
-          }
-        } else if (ui.copyNext.hasAttribute('aria-disabled')) {
-          ui.copyNext.removeAttribute('aria-disabled');
-        }
-        if (ui.copyNext.disabled !== !hasActive) ui.copyNext.disabled = !hasActive;
-        const nextTitle = !hasActive
-          ? '请先确认或选择一个密钥'
-          : guarded
-            ? '下一码即将生效，请稍候再复制'
-            : '';
+        if (ui.copyNext.classList.contains('is-guarded')) ui.copyNext.classList.remove('is-guarded');
+        if (ui.copyNext.hasAttribute('aria-disabled')) ui.copyNext.removeAttribute('aria-disabled');
+        const nextTitle = hasActive ? '' : '请先确认或选择一个密钥';
         if (ui.copyNext.title !== nextTitle) ui.copyNext.title = nextTitle;
       }
 
@@ -1668,8 +1687,8 @@
         let now = Date.now() / 1000;
         let counter = Math.floor(now / PERIOD);
         let remaining = PERIOD - (now - counter * PERIOD);
-        if (kind === 'next' && remaining <= NEXT_COPY_GUARD_SECONDS) {
-          showToast('下一码即将生效，请稍候再复制');
+        if (kind === 'current' && remaining <= CURRENT_COPY_GUARD_SECONDS) {
+          showToast('当前码即将失效，请复制下一码');
           tick();
           return;
         }
@@ -1679,8 +1698,8 @@
           now = Date.now() / 1000;
           counter = Math.floor(now / PERIOD);
           remaining = PERIOD - (now - counter * PERIOD);
-          if (kind === 'next' && remaining <= NEXT_COPY_GUARD_SECONDS) {
-            showToast('下一码即将生效，请稍候再复制');
+          if (kind === 'current' && remaining <= CURRENT_COPY_GUARD_SECONDS) {
+            showToast('当前码即将失效，请复制下一码');
             tick();
             return;
           }
@@ -2271,10 +2290,30 @@
         });
 
         document.addEventListener('visibilitychange', function () {
-          if (!document.hidden) tick();
+          if (!document.hidden) {
+            tick();
+            updateProgress();
+          }
         });
-        window.addEventListener('focus', tick);
-        window.addEventListener('pageshow', tick);
+        window.addEventListener('focus', function () {
+          tick();
+          updateProgress();
+        });
+        window.addEventListener('pageshow', function () {
+          tick();
+          updateProgress();
+        });
+      }
+
+      function startProgressClock() {
+        // Align samples to just after each wall-clock second (and therefore
+        // just after each 30-second TOTP boundary), then update once per second.
+        const now = Date.now();
+        const toNextSecond = (PROGRESS_UPDATE_MS - (now % PROGRESS_UPDATE_MS)) % PROGRESS_UPDATE_MS;
+        setTimeout(function () {
+          updateProgress();
+          setInterval(updateProgress, PROGRESS_UPDATE_MS);
+        }, toNextSecond + PROGRESS_ALIGN_OFFSET_MS);
       }
 
       function init() {
@@ -2287,6 +2326,7 @@
         bindEvents();
         tick();
         setInterval(tick, 200);
+        startProgressClock();
         ui.secretInput.focus({ preventScroll: true });
       }
 
