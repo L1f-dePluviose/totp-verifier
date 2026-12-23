@@ -1,0 +1,2297 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#4f46e5">
+  <title>离线 TOTP 验证器</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f3f4f9;
+      --surface: #ffffff;
+      --surface-2: #f6f7fa;
+      --text: #1b2030;
+      --text-soft: #667085;
+      --text-faint: #98a0b0;
+      --line: #e5e7ef;
+      --line-strong: #d5d9e4;
+      --next-code: #657086;
+      --danger: #d92d20;
+      --danger-hover: #b42318;
+      --danger-line: #f1c6c2;
+      --ui: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+      --mono: "Cascadia Mono", "Cascadia Code", Consolas, "Courier New", monospace;
+      --field-h: 54px;
+      --accent: #4f46e5;
+      --accent-hover: #3f37c9;
+      --accent-soft: #eeedfd;
+      --accent-soft-strong: #e1defa;
+      --accent-line: #c8c3fa;
+      --accent-ink: #4338ca;
+      --accent-on: #ffffff;
+      --accent-ring: rgba(79, 70, 229, 0.22);
+      --accent-glow: rgba(79, 70, 229, 0.10);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+
+    html { -webkit-text-size-adjust: 100%; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: clamp(26px, 7vh, 72px) 16px 26px;
+      font-family: var(--ui);
+      color: var(--text);
+      background:
+        radial-gradient(900px 460px at 50% -170px, var(--accent-soft) 0%, rgba(255, 255, 255, 0) 72%),
+        var(--bg);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body.modal-open { overflow: hidden; }
+
+    button { font-family: inherit; }
+    button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    .shell { width: 100%; max-width: 500px; }
+
+    /* ---------- top bar ---------- */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 6px;
+      margin-bottom: 15px;
+    }
+
+    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      flex: none;
+      border-radius: 11px;
+      display: grid;
+      place-items: center;
+      background: var(--accent);
+      color: var(--accent-on);
+      box-shadow: 0 8px 18px -8px var(--accent), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+      transition: background-color 0.18s ease;
+    }
+
+    .brand-mark svg { width: 20px; height: 20px; }
+
+    .brand-name {
+      font-size: 17px;
+      font-weight: 680;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+      color: var(--text);
+    }
+
+    .brand-badge {
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 10px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.68);
+      color: var(--text-soft);
+      font-size: 11.5px;
+      line-height: 1.4;
+      white-space: nowrap;
+    }
+
+    .brand-badge::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+
+    /* ---------- main card ---------- */
+    .card {
+      position: relative;
+      background: var(--surface);
+      border: 1px solid rgba(229, 231, 239, 0.95);
+      border-radius: 26px;
+      padding: 24px 24px 22px;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.9),
+        0 22px 60px -28px rgba(26, 35, 70, 0.28),
+        0 3px 10px rgba(26, 35, 70, 0.04);
+    }
+
+    /* ---------- secret input combo ---------- */
+    .secret-combo {
+      position: relative;
+      z-index: 5;
+      display: flex;
+      align-items: center;
+      height: var(--field-h);
+      padding: 0 6px 0 4px;
+      border-radius: 16px;
+      background: #ffffff;
+      box-shadow: inset 0 0 0 1.5px var(--line-strong);
+      transition: box-shadow 0.16s ease;
+    }
+
+    .secret-combo:focus-within {
+      box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 4px var(--accent-ring);
+    }
+
+    .chevron-btn {
+      flex: none;
+      width: 40px;
+      height: 40px;
+      padding: 0;
+      display: grid;
+      place-items: center;
+      border: 0;
+      border-radius: 11px;
+      background: transparent;
+      color: var(--text-soft);
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .chevron-btn:hover { background: var(--surface-2); color: var(--text); }
+    .chevron-btn svg { width: 18px; height: 18px; transition: transform 0.18s ease; }
+    .chevron-btn[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent-ink); }
+    .chevron-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+    .secret-input {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      padding: 0 10px 0 6px;
+      border: 0;
+      outline: none;
+      background: transparent;
+      color: var(--text);
+      font: 500 15px/1.4 var(--ui);
+      letter-spacing: 0;
+    }
+
+    .secret-input::placeholder { color: var(--text-faint); font-weight: 400; }
+
+    .input-action {
+      flex: none;
+      min-width: 62px;
+      height: 38px;
+      padding: 0 15px;
+      border: 0;
+      border-radius: 11px;
+      background: var(--accent);
+      color: var(--accent-on);
+      font-size: 13.5px;
+      font-weight: 650;
+      line-height: 1;
+      white-space: nowrap;
+      cursor: pointer;
+      box-shadow: 0 1px 2px rgba(16, 24, 40, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+      transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .input-action:not(:disabled):hover { background: var(--accent-hover); }
+    .input-action:not(:disabled):active { transform: translateY(0.5px); }
+    .input-action.is-added,
+    .input-action:disabled {
+      background: #eceef3;
+      color: #8890a1;
+      box-shadow: none;
+      cursor: default;
+      transform: none;
+    }
+
+    .input-hint {
+      min-height: 18px;
+      margin: 8px 6px 0;
+      color: var(--text-soft);
+      font-size: 12px;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+
+    .input-hint.error { color: #b42318; }
+
+    /* ---------- saved-key dropdown ---------- */
+    .saved-pop {
+      position: absolute;
+      top: calc(100% + 8px);
+      left: 0;
+      width: 100%;
+      z-index: 30;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: #ffffff;
+      box-shadow: 0 22px 44px -16px rgba(24, 32, 60, 0.24), 0 4px 12px rgba(24, 32, 60, 0.06);
+      animation: pop-in 0.14s ease-out;
+    }
+
+    @keyframes pop-in {
+      from { opacity: 0; transform: translateY(-4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .saved-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      max-height: calc(var(--field-h) * 6);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: #d5d9e4 transparent;
+    }
+
+    .saved-list::-webkit-scrollbar { width: 8px; }
+    .saved-list::-webkit-scrollbar-track { background: transparent; }
+    .saved-list::-webkit-scrollbar-thumb { background: #d5d9e4; border-radius: 999px; border: 2px solid #ffffff; }
+
+    .saved-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      height: var(--field-h);
+      padding: 0 14px 0 16px;
+      border-bottom: 1px solid #f0f1f6;
+      color: var(--text);
+      font-size: 14px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .saved-item:last-child { border-bottom: 0; }
+    .saved-item:hover { background: #f7f8fb; }
+    .saved-item[aria-selected="true"] { background: var(--accent-soft); }
+    .saved-item.active { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+
+    .saved-label {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 500;
+    }
+
+    .saved-check {
+      flex: none;
+      color: var(--accent-ink);
+      font-size: 14px;
+      font-weight: 700;
+      opacity: 0;
+      transform: scale(0.8);
+      transition: opacity 0.12s ease, transform 0.12s ease;
+    }
+
+    .saved-item[aria-selected="true"] .saved-check { opacity: 1; transform: scale(1); }
+
+    .saved-empty {
+      height: var(--field-h);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-faint);
+      font-size: 13px;
+    }
+
+    /* ---------- code display ---------- */
+    .codes {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 12px;
+      margin-top: 18px;
+    }
+
+    .code-tile {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      padding: 14px 8px 15px;
+      border: 1px solid transparent;
+      border-radius: 16px;
+    }
+
+    .code-tile.current { background: var(--accent-soft); border-color: var(--accent-line); }
+    .code-tile.next { background: var(--surface-2); border-color: #edeff3; }
+
+    .code-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+      line-height: 1.5;
+      letter-spacing: 0.12em;
+    }
+
+    .code-label::before {
+      content: "";
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: currentColor;
+      opacity: 0.75;
+    }
+
+    .code-tile.current .code-label { color: var(--accent-ink); }
+    .code-tile.next .code-label { color: var(--next-code); }
+
+    .code {
+      font-family: var(--mono);
+      font-weight: 700;
+      font-size: clamp(26px, 8vw, 38px);
+      line-height: 1.2;
+      letter-spacing: 0.01em;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      color: var(--accent-ink);
+      user-select: text;
+    }
+
+    .code-tile.next .code { color: var(--next-code); }
+
+    .codes.is-empty .code-tile.current { background: var(--surface-2); border-color: var(--line); }
+    .codes.is-empty .code-tile.current .code-label { color: var(--text-soft); }
+    .codes.is-empty .code { color: var(--text-faint); font-weight: 600; letter-spacing: 0.06em; }
+
+    /* ---------- progress ---------- */
+    .progress-wrap { margin-top: 14px; }
+
+    .progress-bar {
+      height: 9px;
+      border-radius: 999px;
+      background: #e8eaf1;
+      overflow: hidden;
+      box-shadow: inset 0 1px 2px rgba(16, 24, 40, 0.06);
+    }
+
+    .progress-fill {
+      width: 0%;
+      height: 100%;
+      border-radius: 999px;
+      background: var(--accent);
+      transition: none;
+      will-change: width;
+    }
+
+    /* ---------- action row ---------- */
+    .actions {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 20px;
+    }
+
+    .action-btn {
+      height: 46px;
+      padding: 0 6px;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      background: #ffffff;
+      color: var(--text);
+      font-size: 13.5px;
+      font-weight: 600;
+      line-height: 1.2;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+    }
+
+    .action-btn:not(:disabled):not(.is-guarded):hover {
+      border-color: var(--accent-line);
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+    }
+
+    .action-btn:not(:disabled):not(.is-guarded):active { transform: translateY(1px); }
+
+    .action-btn:disabled {
+      border-color: #eceef3;
+      background: #f7f8fa;
+      color: #a3a9b7;
+      cursor: not-allowed;
+    }
+
+    .action-btn.is-guarded,
+    .action-btn.is-guarded:hover {
+      border-color: #eceef3;
+      background: #f7f8fa;
+      color: #98a0b0;
+      cursor: not-allowed;
+    }
+
+    .site-foot {
+      margin-top: 18px;
+      padding: 0 6px;
+      text-align: center;
+      color: var(--text-soft);
+      font-size: 11.5px;
+      line-height: 1.7;
+    }
+
+    /* ---------- toast ---------- */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 30px;
+      z-index: 100;
+      max-width: calc(100vw - 32px);
+      padding: 10px 16px;
+      border-radius: 12px;
+      background: #1f2533;
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1.5;
+      text-align: center;
+      box-shadow: 0 14px 32px -12px rgba(15, 23, 42, 0.5);
+      opacity: 0;
+      transform: translate(-50%, 10px);
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+    /* ---------- settings dialog ---------- */
+    dialog.settings-dialog {
+      width: min(560px, calc(100vw - 28px));
+      max-width: none;
+      max-height: none;
+      margin: auto;
+      padding: 0;
+      overflow: hidden;
+      border: 0;
+      border-radius: 24px;
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 32px 86px -26px rgba(15, 23, 42, 0.48), 0 4px 16px rgba(15, 23, 42, 0.10);
+    }
+
+    dialog.settings-dialog::backdrop {
+      background: rgba(17, 24, 39, 0.44);
+      backdrop-filter: blur(3px);
+    }
+
+    .settings-inner {
+      display: flex;
+      flex-direction: column;
+      max-height: min(88vh, 840px);
+      max-height: min(88dvh, 840px);
+    }
+
+    .settings-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 22px 24px 12px;
+    }
+
+    .settings-head h2 {
+      margin: 0;
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .settings-sub {
+      margin: 4px 0 0;
+      color: var(--text-soft);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .icon-btn {
+      flex: none;
+      width: 36px;
+      height: 36px;
+      padding: 0;
+      display: grid;
+      place-items: center;
+      border: 1px solid transparent;
+      border-radius: 11px;
+      background: transparent;
+      color: var(--text-soft);
+      cursor: pointer;
+    }
+
+    .icon-btn:hover { background: var(--surface-2); color: var(--text); }
+    .icon-btn svg { width: 17px; height: 17px; }
+
+    .settings-body {
+      padding: 0 24px 4px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: #d5d9e4 transparent;
+    }
+
+    .settings-body::-webkit-scrollbar { width: 8px; }
+    .settings-body::-webkit-scrollbar-track { background: transparent; }
+    .settings-body::-webkit-scrollbar-thumb { background: #d5d9e4; border-radius: 999px; border: 2px solid #ffffff; }
+
+    .setting-row {
+      padding: 14px 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .setting-row.theme-row { padding-top: 6px; }
+
+    .setting-label {
+      display: block;
+      margin-bottom: 9px;
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 650;
+      line-height: 1.4;
+    }
+
+    .theme-controls { display: flex; align-items: center; gap: 8px; }
+
+    .color-picker-wrap {
+      flex: none;
+      width: 46px;
+      height: 42px;
+      padding: 0;
+      overflow: hidden;
+      border: 1px solid var(--line-strong);
+      border-radius: 12px;
+      background: #ffffff;
+    }
+
+    .theme-picker {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 100%;
+      height: 100%;
+      padding: 0;
+      border: 0;
+      background: none;
+      cursor: pointer;
+    }
+
+    .theme-picker::-webkit-color-swatch-wrapper { padding: 4px; }
+    .theme-picker::-webkit-color-swatch { border: 0; border-radius: 8px; }
+
+    .hex-input {
+      flex: 1;
+      min-width: 0;
+      height: 42px;
+      padding: 0 12px;
+      border: 1px solid var(--line-strong);
+      border-radius: 12px;
+      outline: none;
+      background: #ffffff;
+      color: var(--text);
+      font: 600 14px/1.2 var(--mono);
+      letter-spacing: 0.03em;
+    }
+
+    .hex-input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-ring); }
+    .hex-input[aria-invalid="true"] { border-color: #e28b84; box-shadow: 0 0 0 4px rgba(217, 45, 32, 0.10); }
+
+    .field-error {
+      margin: 7px 0 0;
+      color: #b42318;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid transparent;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 650;
+      line-height: 1;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .btn-accent { background: var(--accent); color: var(--accent-on); }
+    .btn-accent:hover { background: var(--accent-hover); }
+    .theme-controls .btn-accent { flex: none; height: 42px; padding: 0 18px; }
+
+    .btn-outline { background: #ffffff; border-color: var(--line-strong); color: var(--text); }
+    .btn-outline:hover { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent-ink); }
+
+    .switch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+    }
+
+    .switch-copy { min-width: 0; }
+    .setting-title { display: block; color: var(--text); font-size: 13.5px; font-weight: 650; line-height: 1.4; }
+    .setting-desc { margin: 4px 0 0; color: var(--text-soft); font-size: 12px; line-height: 1.6; }
+
+    .switch-input {
+      flex: none;
+      appearance: none;
+      -webkit-appearance: none;
+      width: 44px;
+      height: 26px;
+      margin: 0;
+      border: 0;
+      border-radius: 999px;
+      background: #d6dae4;
+      position: relative;
+      cursor: pointer;
+      transition: background-color 0.18s ease;
+    }
+
+    .switch-input::after {
+      content: "";
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 1px 3px rgba(16, 24, 40, 0.28);
+      transition: transform 0.18s ease;
+    }
+
+    .switch-input:checked { background: var(--accent); }
+    .switch-input:checked::after { transform: translateX(18px); }
+    .switch-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+    .backup-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .backup-row .setting-desc { margin-top: 3px; }
+    .backup-row .btn { flex: none; height: 38px; padding: 0 18px; }
+
+    /* ---------- saved-keys table ---------- */
+    .saved-section { padding: 18px 0 8px; }
+
+    .saved-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .saved-head h3 { margin: 0; font-size: 13px; font-weight: 650; letter-spacing: 0.02em; }
+    .key-count { color: var(--text-soft); font-size: 11.5px; }
+
+    .settings-keys { display: flex; flex-direction: column; gap: 10px; }
+
+    .key-card {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      padding: 11px 12px 12px;
+      border: 1px solid var(--line);
+      border-radius: 15px;
+      background: #fbfbfd;
+    }
+
+    .key-value-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+
+    .key-field-tag {
+      flex: none;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: #eef0f4;
+      color: #8a92a3;
+      font-size: 10.5px;
+      font-weight: 600;
+      line-height: 1.5;
+      letter-spacing: 0.06em;
+    }
+
+    .key-secret {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: #7c8495;
+      font: 500 12px/1.5 var(--mono);
+      letter-spacing: 0.03em;
+      user-select: text;
+    }
+
+    .key-secret.is-masked { color: #9aa1b0; letter-spacing: 0.16em; }
+
+    .key-edit-row { display: flex; align-items: center; gap: 7px; min-width: 0; }
+
+    .key-name-input {
+      flex: 1;
+      min-width: 0;
+      height: 36px;
+      padding: 0 10px;
+      border: 1px solid var(--line-strong);
+      border-radius: 10px;
+      outline: none;
+      background: #ffffff;
+      color: var(--text);
+      font: 500 13px/1.3 var(--ui);
+    }
+
+    .key-name-input::placeholder { color: #9aa1b0; }
+    .key-name-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+
+    .btn-small {
+      flex: none;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      font-weight: 650;
+      line-height: 1;
+    }
+
+    .btn-danger { background: #ffffff; border-color: var(--danger-line); color: var(--danger); }
+    .btn-danger:hover { background: var(--danger); border-color: var(--danger); color: #ffffff; }
+    .btn-danger.armed { background: var(--danger); border-color: var(--danger); color: #ffffff; }
+    .btn-danger.armed:hover { background: var(--danger-hover); border-color: var(--danger-hover); }
+
+    .settings-empty {
+      margin: 2px 0 8px;
+      padding: 20px 12px;
+      border: 1px dashed var(--line-strong);
+      border-radius: 14px;
+      color: var(--text-soft);
+      font-size: 12.5px;
+      line-height: 1.6;
+      text-align: center;
+    }
+
+    .settings-status {
+      min-height: 38px;
+      margin: 0;
+      padding: 2px 24px 14px;
+      color: var(--text-soft);
+      font-size: 12px;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+
+    .settings-status.error { color: #b42318; }
+
+    /* ---------- responsive ---------- */
+    @media (max-width: 520px) {
+      body { padding: 22px 14px 22px; }
+      .card { padding: 20px 17px 18px; border-radius: 22px; }
+      .codes { gap: 10px; margin-top: 16px; }
+      .actions { gap: 8px; margin-top: 18px; }
+      .action-btn { height: 44px; font-size: 13px; }
+      .settings-head { padding: 18px 18px 10px; }
+      .settings-body { padding: 0 18px 4px; }
+      .settings-status { padding: 2px 18px 12px; }
+    }
+
+    @media (max-width: 420px) {
+      .key-edit-row { flex-wrap: wrap; justify-content: flex-end; }
+      .key-name-input { flex-basis: calc(100% - 0px); }
+      .brand-badge { padding: 4px 8px; }
+      .brand-name { font-size: 16px; }
+      .theme-controls .btn-accent { padding: 0 14px; }
+    }
+
+    @media (max-width: 350px) {
+      .brand-badge { display: none; }
+      .action-btn { font-size: 12.5px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+    }
+
+    .noscript {
+      max-width: 500px;
+      margin: 16px;
+      padding: 12px 16px;
+      border: 1px solid var(--danger-line);
+      border-radius: 12px;
+      color: #b42318;
+      text-align: center;
+      font-family: var(--ui);
+    }
+  </style>
+</head>
+<body>
+  <noscript><p class="noscript">此应用需要启用 JavaScript 才能使用。</p></noscript>
+
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3 5.5 5.8v5.4c0 4.2 2.7 7.7 6.5 9.1 3.8-1.4 6.5-4.9 6.5-9.1V5.8L12 3Z"/>
+            <path d="m9 11.8 2.1 2.2 4-4.2"/>
+          </svg>
+        </span>
+        <span class="brand-name">离线 TOTP 验证器</span>
+      </div>
+      <span class="brand-badge">本地 · 离线</span>
+    </header>
+
+    <main class="card">
+      <div class="secret-combo" id="secretCombo">
+        <button class="chevron-btn" id="savedToggle" type="button" aria-label="展开已保存密钥" aria-haspopup="listbox" aria-expanded="false" aria-controls="savedList">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m5 7.5 5 5 5-5"/>
+          </svg>
+        </button>
+        <input class="secret-input" id="secretInput" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="输入 Base32 密钥" aria-label="TOTP 密钥" aria-describedby="inputHint" role="combobox" aria-autocomplete="none" aria-haspopup="listbox" aria-expanded="false" aria-controls="savedList" enterkeyhint="done">
+        <button class="input-action" id="inputAction" type="button" hidden>确认</button>
+        <div class="saved-pop" id="savedPop" hidden>
+          <ul class="saved-list" id="savedList" role="listbox" aria-label="已保存密钥"></ul>
+        </div>
+      </div>
+      <p class="input-hint" id="inputHint" aria-live="polite"></p>
+
+      <section class="codes is-empty" id="codes" aria-label="验证码">
+        <div class="code-tile current">
+          <div class="code-label">当前码</div>
+          <div class="code" id="currentCode" aria-label="当前验证码：未选择密钥">— — —</div>
+        </div>
+        <div class="code-tile next">
+          <div class="code-label">下一码</div>
+          <div class="code" id="nextCode" aria-label="下一验证码：未选择密钥">— — —</div>
+        </div>
+      </section>
+
+      <div class="progress-wrap">
+        <div class="progress-bar" id="progressBar" role="progressbar" aria-label="当前验证码剩余有效时间" aria-valuemin="0" aria-valuemax="30" aria-valuenow="0" aria-valuetext="未选择密钥">
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button class="action-btn" id="copyCurrent" type="button" disabled>复制当前码</button>
+        <button class="action-btn" id="copyNext" type="button" disabled>复制下一码</button>
+        <button class="action-btn" id="openSettings" type="button">设置</button>
+      </div>
+    </main>
+
+    <footer class="site-foot">密钥与设置仅保存在此浏览器的本地存储中</footer>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <dialog class="settings-dialog" id="settingsDialog" aria-labelledby="settingsTitle" aria-modal="true">
+    <div class="settings-inner">
+      <header class="settings-head">
+        <div>
+          <h2 id="settingsTitle">设置</h2>
+          <p class="settings-sub">修改会保存在此浏览器中，下次打开仍然生效。</p>
+        </div>
+        <button class="icon-btn" id="closeSettings" type="button" aria-label="关闭设置">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path d="m5 5 10 10M15 5 5 15"/>
+          </svg>
+        </button>
+      </header>
+
+      <div class="settings-body">
+        <section class="setting-row theme-row">
+          <label class="setting-label" for="themeHexInput">主题色</label>
+          <div class="theme-controls">
+            <span class="color-picker-wrap">
+              <input class="theme-picker" id="themeColorPicker" type="color" value="#4f46e5" aria-label="选择主题色">
+            </span>
+            <input class="hex-input" id="themeHexInput" type="text" maxlength="7" autocomplete="off" spellcheck="false" value="#4F46E5" aria-label="主题色十六进制值" aria-describedby="themeError">
+            <button class="btn btn-accent" id="themeConfirm" type="button">确认</button>
+          </div>
+          <p class="field-error" id="themeError" role="alert" hidden></p>
+        </section>
+
+        <section class="setting-row switch-row">
+          <div class="switch-copy">
+            <label class="setting-title" for="showValuesToggle">显示已添加密钥的值</label>
+            <p class="setting-desc" id="showValuesDesc">关闭时，未命名密钥显示“未命名密钥”，命名密钥只显示名称；开启后分别显示密钥值、“名称 - 值”。输入栏、下拉列表和密钥表同步变化。</p>
+          </div>
+          <input class="switch-input" id="showValuesToggle" type="checkbox" role="switch" aria-describedby="showValuesDesc">
+        </section>
+
+        <section class="setting-row backup-row">
+          <div>
+            <span class="setting-title">导出</span>
+            <p class="setting-desc">将全部密钥与设置保存为 JSON 备份文件。</p>
+          </div>
+          <button class="btn btn-outline" id="exportBtn" type="button">导出</button>
+        </section>
+
+        <section class="setting-row backup-row">
+          <div>
+            <span class="setting-title">导入</span>
+            <p class="setting-desc">按密钥值去重合并，并恢复文件中的设置。</p>
+          </div>
+          <button class="btn btn-outline" id="importBtn" type="button">导入</button>
+        </section>
+
+        <section class="saved-section">
+          <div class="saved-head">
+            <h3>已添加密钥</h3>
+            <span class="key-count" id="keyCount"></span>
+          </div>
+          <div class="settings-keys" id="settingsKeys"></div>
+          <p class="settings-empty" id="settingsEmpty" hidden>还没有已添加的密钥。</p>
+        </section>
+      </div>
+
+      <p class="settings-status" id="settingsStatus" role="status" aria-live="polite"></p>
+    </div>
+  </dialog>
+
+  <input type="file" id="importFileInput" accept=".json,application/json" hidden>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const STORAGE_KEY = 'offline-totp-v1';
+      const PERIOD = 30;
+      const NEXT_COPY_GUARD_SECONDS = 2;
+      const DEFAULT_THEME = '#4f46e5';
+      const MAX_NAME_LENGTH = 40;
+      const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+      const byId = function (id) { return document.getElementById(id); };
+      const ui = {
+        secretCombo: byId('secretCombo'),
+        savedToggle: byId('savedToggle'),
+        secretInput: byId('secretInput'),
+        inputAction: byId('inputAction'),
+        savedPop: byId('savedPop'),
+        savedList: byId('savedList'),
+        inputHint: byId('inputHint'),
+        codes: byId('codes'),
+        currentCode: byId('currentCode'),
+        nextCode: byId('nextCode'),
+        progressBar: byId('progressBar'),
+        progressFill: byId('progressFill'),
+        copyCurrent: byId('copyCurrent'),
+        copyNext: byId('copyNext'),
+        openSettings: byId('openSettings'),
+        toast: byId('toast'),
+        settingsDialog: byId('settingsDialog'),
+        closeSettings: byId('closeSettings'),
+        themeColorPicker: byId('themeColorPicker'),
+        themeHexInput: byId('themeHexInput'),
+        themeConfirm: byId('themeConfirm'),
+        themeError: byId('themeError'),
+        showValuesToggle: byId('showValuesToggle'),
+        exportBtn: byId('exportBtn'),
+        importBtn: byId('importBtn'),
+        importFileInput: byId('importFileInput'),
+        settingsKeys: byId('settingsKeys'),
+        settingsEmpty: byId('settingsEmpty'),
+        keyCount: byId('keyCount'),
+        settingsStatus: byId('settingsStatus')
+      };
+
+      let keys = [];
+      let settings = { theme: DEFAULT_THEME, showValues: false };
+
+      // Main input state: 'typing' | 'confirmed' | 'added'
+      let mode = 'typing';
+      let active = null;           // { secret, keyPromise }
+      let renderedCounter = null;
+      let computeToken = 0;
+      let codes = null;
+
+      let savedOpen = false;
+      let activeOptionIndex = -1;
+
+      let nameDrafts = new Map();
+      let armedDelete = null;
+      let exportBusy = false;
+      let toastTimer = 0;
+      let settingsStatusTimer = 0;
+
+      /* ============================================================
+       * Base32 (RFC 4648) and TOTP (RFC 6238 / RFC 4226)
+       * ============================================================ */
+
+      function decodeBase32(text) {
+        let bits = 0;
+        let value = 0;
+        const out = [];
+        for (let i = 0; i < text.length; i += 1) {
+          const index = BASE32_ALPHABET.indexOf(text.charAt(i));
+          if (index < 0) return null;
+          value = (value << 5) | index;
+          bits += 5;
+          if (bits >= 8) {
+            bits -= 8;
+            out.push((value >> bits) & 0xff);
+            value &= (1 << bits) - 1;
+          }
+        }
+        return new Uint8Array(out);
+      }
+
+      function encodeBase32(bytes) {
+        let bits = 0;
+        let value = 0;
+        let out = '';
+        for (let i = 0; i < bytes.length; i += 1) {
+          value = (value << 8) | bytes[i];
+          bits += 8;
+          while (bits >= 5) {
+            bits -= 5;
+            out += BASE32_ALPHABET.charAt((value >> bits) & 31);
+            value &= (1 << bits) - 1;
+          }
+        }
+        if (bits > 0) out += BASE32_ALPHABET.charAt((value << (5 - bits)) & 31);
+        return out;
+      }
+
+      // Case-insensitive, ignores whitespace and optional trailing padding.
+      // Returns the canonical unpadded Base32 value, or null when invalid.
+      function canonicalSecret(raw) {
+        if (typeof raw !== 'string') return null;
+        const compact = raw.replace(/\s+/g, '').toUpperCase();
+        if (!compact || !/^[A-Z2-7]+=*$/.test(compact)) return null;
+        const bare = compact.replace(/=+$/, '');
+        const remainder = bare.length % 8;
+        if (remainder === 1 || remainder === 3 || remainder === 6) return null;
+        const bytes = decodeBase32(bare);
+        if (!bytes || bytes.length === 0) return null;
+        return encodeBase32(bytes);
+      }
+
+      function keyFor(secret) {
+        if (!globalThis.crypto || !crypto.subtle) {
+          return Promise.reject(new Error('Web Crypto is unavailable'));
+        }
+        const bytes = decodeBase32(secret);
+        if (!bytes) return Promise.reject(new Error('Invalid secret'));
+        return crypto.subtle.importKey(
+          'raw',
+          bytes,
+          { name: 'HMAC', hash: 'SHA-1' },
+          false,
+          ['sign']
+        );
+      }
+
+      async function hotpFromKey(keyPromise, counter) {
+        const key = await keyPromise;
+        const message = new Uint8Array(8);
+        const view = new DataView(message.buffer);
+        view.setUint32(0, Math.floor(counter / 4294967296));
+        view.setUint32(4, counter % 4294967296);
+        const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key, message));
+        const offset = signature[signature.length - 1] & 0x0f;
+        const binary =
+          ((signature[offset] & 0x7f) << 24) |
+          (signature[offset + 1] << 16) |
+          (signature[offset + 2] << 8) |
+          signature[offset + 3];
+        return String(binary % 1000000).padStart(6, '0');
+      }
+
+      function formatCode(code) {
+        return code.slice(0, 3) + ' ' + code.slice(3);
+      }
+
+      function spellDigits(code) {
+        return code.split('').join(' ');
+      }
+
+      /* ============================================================
+       * Persistence and labels
+       * ============================================================ */
+
+      function loadState() {
+        let raw = null;
+        try {
+          raw = localStorage.getItem(STORAGE_KEY);
+        } catch (error) {
+          return;
+        }
+        if (!raw) return;
+        try {
+          const data = JSON.parse(raw);
+          if (!data || typeof data !== 'object') return;
+
+          if (Array.isArray(data.keys)) {
+            const seen = new Set();
+            const loaded = [];
+            for (let i = 0; i < data.keys.length; i += 1) {
+              const item = data.keys[i];
+              if (!item || typeof item !== 'object' || typeof item.secret !== 'string') continue;
+              const secret = canonicalSecret(item.secret);
+              if (!secret || seen.has(secret)) continue;
+              seen.add(secret);
+              const name = typeof item.name === 'string'
+                ? item.name.trim().slice(0, MAX_NAME_LENGTH)
+                : '';
+              loaded.push({ secret: secret, name: name });
+            }
+            keys = loaded;
+          }
+
+          if (data.settings && typeof data.settings === 'object') {
+            if (typeof data.settings.theme === 'string') {
+              const theme = normalizeHex(data.settings.theme);
+              if (theme) settings.theme = theme;
+            }
+            if (typeof data.settings.showValues === 'boolean') {
+              settings.showValues = data.settings.showValues;
+            }
+          }
+        } catch (error) {
+          // Ignore unreadable or corrupted stored data.
+        }
+      }
+
+      function persist() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            version: 1,
+            keys: keys.map(function (key) { return { secret: key.secret, name: key.name }; }),
+            settings: { theme: settings.theme, showValues: settings.showValues }
+          }));
+          return true;
+        } catch (error) {
+          showToast('无法写入本地存储，改动可能不会保留');
+          if (ui.settingsDialog.open) {
+            setSettingsStatus('无法写入本地存储，改动可能不会保留', true);
+          }
+          return false;
+        }
+      }
+
+      function labelFor(key) {
+        if (settings.showValues) {
+          return key.name ? key.name + ' - ' + key.secret : key.secret;
+        }
+        return key.name || '未命名密钥';
+      }
+
+      function findKey(secret) {
+        for (let i = 0; i < keys.length; i += 1) {
+          if (keys[i].secret === secret) return keys[i];
+        }
+        return null;
+      }
+
+      /* ============================================================
+       * Theme helpers: derive readable variants of the chosen accent
+       * ============================================================ */
+
+      function normalizeHex(input) {
+        let value = String(input == null ? '' : input).trim();
+        if (value.charAt(0) === '#') value = value.slice(1);
+        if (/^[0-9a-fA-F]{3}$/.test(value)) {
+          value = value.split('').map(function (ch) { return ch + ch; }).join('');
+        }
+        if (!/^[0-9a-fA-F]{6}$/.test(value)) return null;
+        return '#' + value.toLowerCase();
+      }
+
+      function hexToRgb(hex) {
+        const number = parseInt(hex.slice(1), 16);
+        return [(number >> 16) & 255, (number >> 8) & 255, number & 255];
+      }
+
+      function mixColor(from, to, weight) {
+        const a = hexToRgb(from);
+        const b = hexToRgb(to);
+        const parts = [];
+        for (let i = 0; i < 3; i += 1) {
+          const channel = Math.round(a[i] + (b[i] - a[i]) * weight);
+          parts.push(('0' + channel.toString(16)).slice(-2));
+        }
+        return '#' + parts.join('');
+      }
+
+      function channelLuminance(channel) {
+        const value = channel / 255;
+        return value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+      }
+
+      function luminance(hex) {
+        const rgb = hexToRgb(hex);
+        return 0.2126 * channelLuminance(rgb[0]) +
+          0.7152 * channelLuminance(rgb[1]) +
+          0.0722 * channelLuminance(rgb[2]);
+      }
+
+      function contrastRatio(a, b) {
+        const la = luminance(a);
+        const lb = luminance(b);
+        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+      }
+
+      function pickTextOn(background) {
+        return contrastRatio('#ffffff', background) >= contrastRatio('#111827', background)
+          ? '#ffffff'
+          : '#111827';
+      }
+
+      function ensureContrast(foreground, background, minimum) {
+        let color = foreground;
+        const target = luminance(background) > 0.5 ? '#000000' : '#ffffff';
+        for (let step = 0; step < 30 && contrastRatio(color, background) < minimum; step += 1) {
+          color = mixColor(color, target, 0.08);
+        }
+        return color;
+      }
+
+      function applyTheme(hex) {
+        const soft = mixColor(hex, '#ffffff', 0.90);
+        const softStrong = mixColor(hex, '#ffffff', 0.82);
+        const line = mixColor(hex, '#ffffff', 0.66);
+        const hover = mixColor(hex, '#000000', 0.10);
+        const rgb = hexToRgb(hex);
+        const root = document.documentElement.style;
+        root.setProperty('--accent', hex);
+        root.setProperty('--accent-soft', soft);
+        root.setProperty('--accent-soft-strong', softStrong);
+        root.setProperty('--accent-line', line);
+        root.setProperty('--accent-hover', hover);
+        root.setProperty('--accent-ink', ensureContrast(hex, soft, 4.6));
+        root.setProperty('--accent-on', pickTextOn(hex));
+        root.setProperty('--accent-ring', 'rgba(' + rgb[0] + ', ' + rgb[1] + ', ' + rgb[2] + ', 0.22)');
+        root.setProperty('--accent-glow', 'rgba(' + rgb[0] + ', ' + rgb[1] + ', ' + rgb[2] + ', 0.10)');
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', hex);
+      }
+
+      /* ============================================================
+       * Main UI: input, action button, codes, progress
+       * ============================================================ */
+
+      function setInputHint(text, isError) {
+        ui.inputHint.textContent = text || '';
+        ui.inputHint.classList.toggle('error', Boolean(isError));
+        ui.secretInput.setAttribute('aria-invalid', isError ? 'true' : 'false');
+      }
+
+      function setActionState(state) {
+        const button = ui.inputAction;
+        button.dataset.state = state;
+        if (state === 'hidden') {
+          button.hidden = true;
+          button.disabled = false;
+          button.classList.remove('is-added');
+          return;
+        }
+        button.hidden = false;
+        if (state === 'confirm') {
+          button.textContent = '确认';
+          button.disabled = false;
+          button.classList.remove('is-added');
+        } else if (state === 'add') {
+          button.textContent = '添加';
+          button.disabled = false;
+          button.classList.remove('is-added');
+        } else {
+          button.textContent = '已添加';
+          button.disabled = true;
+          button.classList.add('is-added');
+        }
+      }
+
+      function refreshTypingState() {
+        const raw = ui.secretInput.value;
+        if (raw.trim() === '') {
+          setInputHint('');
+          setActionState('hidden');
+          return null;
+        }
+        const secret = canonicalSecret(raw);
+        if (!secret) {
+          setInputHint('请输入有效的 Base32 密钥（仅 A–Z、2–7，可含空格）', true);
+          setActionState('hidden');
+          return null;
+        }
+        setInputHint('');
+        setActionState('confirm');
+        return secret;
+      }
+
+      function renderInactiveCodes() {
+        ui.codes.classList.add('is-empty');
+        ui.currentCode.textContent = '— — —';
+        ui.nextCode.textContent = '— — —';
+        ui.currentCode.setAttribute('aria-label', '当前验证码：未选择密钥');
+        ui.nextCode.setAttribute('aria-label', '下一验证码：未选择密钥');
+        ui.progressFill.style.width = '0%';
+        ui.progressBar.setAttribute('aria-valuenow', '0');
+        ui.progressBar.setAttribute('aria-valuetext', '未选择密钥');
+      }
+
+      function renderLoadingCodes() {
+        ui.codes.classList.add('is-empty');
+        ui.currentCode.textContent = '· · ·';
+        ui.nextCode.textContent = '· · ·';
+        ui.currentCode.setAttribute('aria-label', '正在计算当前验证码');
+        ui.nextCode.setAttribute('aria-label', '正在计算下一验证码');
+      }
+
+      function activateSecret(secret) {
+        let keyPromise;
+        try {
+          keyPromise = keyFor(secret);
+        } catch (error) {
+          keyPromise = Promise.reject(error);
+        }
+        active = { secret: secret, keyPromise: keyPromise };
+        renderedCounter = null;
+        computeToken += 1;
+        codes = null;
+        renderLoadingCodes();
+        tick();
+      }
+
+      function clearActive() {
+        active = null;
+        renderedCounter = null;
+        computeToken += 1;
+        codes = null;
+        renderInactiveCodes();
+        tick();
+      }
+
+      function ensureCodes(counter) {
+        if (!active || renderedCounter === counter) return;
+        renderedCounter = counter;
+        const token = ++computeToken;
+        const owner = active;
+        Promise.all([
+          hotpFromKey(owner.keyPromise, counter),
+          hotpFromKey(owner.keyPromise, counter + 1)
+        ]).then(function (values) {
+          if (token !== computeToken || owner !== active) return;
+          codes = { current: values[0], next: values[1] };
+          ui.codes.classList.remove('is-empty');
+          ui.currentCode.textContent = formatCode(values[0]);
+          ui.nextCode.textContent = formatCode(values[1]);
+          ui.currentCode.setAttribute('aria-label', '当前验证码：' + spellDigits(values[0]));
+          ui.nextCode.setAttribute('aria-label', '下一验证码：' + spellDigits(values[1]));
+        }).catch(function () {
+          if (token !== computeToken || owner !== active) return;
+          renderedCounter = null;
+          codes = null;
+          ui.codes.classList.add('is-empty');
+          ui.currentCode.textContent = '无法计算';
+          ui.nextCode.textContent = '无法计算';
+          ui.currentCode.setAttribute('aria-label', '验证码计算失败');
+          ui.nextCode.setAttribute('aria-label', '验证码计算失败');
+        });
+      }
+
+      function tick() {
+        const seconds = Date.now() / 1000;
+        const counter = Math.floor(seconds / PERIOD);
+        const remaining = PERIOD - (seconds - counter * PERIOD);
+        const hasActive = Boolean(active);
+
+        if (hasActive) {
+          ensureCodes(counter);
+          const percent = Math.max(0, Math.min(100, (remaining / PERIOD) * 100));
+          ui.progressFill.style.width = percent.toFixed(3) + '%';
+          const secondsLeft = Math.max(1, Math.ceil(remaining));
+          if (ui.progressBar.getAttribute('aria-valuenow') !== String(secondsLeft)) {
+            ui.progressBar.setAttribute('aria-valuenow', String(secondsLeft));
+          }
+          const valueText = '剩余约 ' + secondsLeft + ' 秒';
+          if (ui.progressBar.getAttribute('aria-valuetext') !== valueText) {
+            ui.progressBar.setAttribute('aria-valuetext', valueText);
+          }
+        } else {
+          ui.progressFill.style.width = '0%';
+          if (ui.progressBar.getAttribute('aria-valuenow') !== '0') {
+            ui.progressBar.setAttribute('aria-valuenow', '0');
+          }
+          if (ui.progressBar.getAttribute('aria-valuetext') !== '未选择密钥') {
+            ui.progressBar.setAttribute('aria-valuetext', '未选择密钥');
+          }
+        }
+
+        if (ui.copyCurrent.disabled !== !hasActive) ui.copyCurrent.disabled = !hasActive;
+        const currentTitle = hasActive ? '' : '请先确认或选择一个密钥';
+        if (ui.copyCurrent.title !== currentTitle) ui.copyCurrent.title = currentTitle;
+
+        const guarded = hasActive && remaining <= NEXT_COPY_GUARD_SECONDS;
+        if (ui.copyNext.classList.contains('is-guarded') !== guarded) {
+          ui.copyNext.classList.toggle('is-guarded', guarded);
+        }
+        if (guarded) {
+          if (ui.copyNext.getAttribute('aria-disabled') !== 'true') {
+            ui.copyNext.setAttribute('aria-disabled', 'true');
+          }
+        } else if (ui.copyNext.hasAttribute('aria-disabled')) {
+          ui.copyNext.removeAttribute('aria-disabled');
+        }
+        if (ui.copyNext.disabled !== !hasActive) ui.copyNext.disabled = !hasActive;
+        const nextTitle = !hasActive
+          ? '请先确认或选择一个密钥'
+          : guarded
+            ? '下一码即将生效，请稍候再复制'
+            : '';
+        if (ui.copyNext.title !== nextTitle) ui.copyNext.title = nextTitle;
+      }
+
+      /* ---------- confirmation / add / selection ---------- */
+
+      function syncSelectedLabel() {
+        if (!active) return;
+        const key = findKey(active.secret);
+        if (!key) return;
+        if (mode === 'confirmed') {
+          mode = 'added';
+          setActionState('added');
+          setInputHint('');
+        }
+        if (mode === 'added') ui.secretInput.value = labelFor(key);
+      }
+
+      function confirmTyping() {
+        if (mode !== 'typing') return;
+        const secret = canonicalSecret(ui.secretInput.value);
+        if (!secret) return;
+        if (savedOpen) closeSavedList();
+
+        const existing = findKey(secret);
+        if (existing) {
+          selectSaved(existing.secret);
+          return;
+        }
+
+        mode = 'confirmed';
+        ui.secretInput.value = secret;
+        setInputHint('按回车或点击“添加”保存到密钥表');
+        setActionState('add');
+        activateSecret(secret);
+      }
+
+      function addConfirmedKey() {
+        if (mode !== 'confirmed' || !active) return;
+        const existing = findKey(active.secret);
+        if (existing) {
+          mode = 'added';
+          ui.secretInput.value = labelFor(existing);
+          setInputHint('');
+          setActionState('added');
+          renderSavedList();
+          return;
+        }
+
+        keys.push({ secret: active.secret, name: '' });
+        const ok = persist();
+        mode = 'added';
+        ui.secretInput.value = labelFor(keys[keys.length - 1]);
+        setInputHint('');
+        setActionState('added');
+        renderSavedList();
+        ui.secretInput.focus({ preventScroll: true });
+        ui.secretInput.select();
+        showToast(ok ? '已添加到密钥表' : '已添加，但无法保存到本地存储');
+      }
+
+      function selectSaved(secret) {
+        const key = findKey(secret);
+        if (!key) return;
+        mode = 'added';
+        if (savedOpen) closeSavedList();
+        ui.secretInput.value = labelFor(key);
+        setInputHint('');
+        setActionState('added');
+        activateSecret(secret);
+        ui.secretInput.focus({ preventScroll: true });
+        ui.secretInput.select();
+      }
+
+      /* ============================================================
+       * Saved-key dropdown
+       * ============================================================ */
+
+      function renderSavedList() {
+        ui.savedList.replaceChildren();
+        if (keys.length === 0) {
+          const empty = document.createElement('li');
+          empty.className = 'saved-empty';
+          empty.setAttribute('role', 'presentation');
+          empty.textContent = '还没有已添加的密钥';
+          ui.savedList.appendChild(empty);
+        } else {
+          keys.forEach(function (key, index) {
+            const item = document.createElement('li');
+            item.id = 'saved-option-' + index;
+            item.className = 'saved-item';
+            item.setAttribute('role', 'option');
+            item.dataset.secret = key.secret;
+            item.setAttribute('aria-selected', String(mode === 'added' && Boolean(active) && active.secret === key.secret));
+            const label = document.createElement('span');
+            label.className = 'saved-label';
+            label.textContent = labelFor(key);
+            const check = document.createElement('span');
+            check.className = 'saved-check';
+            check.setAttribute('aria-hidden', 'true');
+            check.textContent = '✓';
+            item.appendChild(label);
+            item.appendChild(check);
+            ui.savedList.appendChild(item);
+          });
+        }
+        if (savedOpen) {
+          if (activeOptionIndex >= keys.length) activeOptionIndex = keys.length ? keys.length - 1 : -1;
+          applyActiveOption(false);
+        }
+      }
+
+      function applyActiveOption(scroll) {
+        const items = Array.prototype.slice.call(ui.savedList.querySelectorAll('.saved-item'));
+        items.forEach(function (item, index) {
+          item.classList.toggle('active', index === activeOptionIndex);
+        });
+        const current = activeOptionIndex >= 0 && items[activeOptionIndex] ? items[activeOptionIndex] : null;
+        if (current) {
+          ui.secretInput.setAttribute('aria-activedescendant', current.id);
+          if (scroll) current.scrollIntoView({ block: 'nearest' });
+        } else {
+          ui.secretInput.removeAttribute('aria-activedescendant');
+        }
+      }
+
+      function openSavedList() {
+        if (savedOpen) return;
+        savedOpen = true;
+        activeOptionIndex = -1;
+        renderSavedList();
+        ui.savedPop.hidden = false;
+        ui.savedToggle.setAttribute('aria-expanded', 'true');
+        ui.savedToggle.setAttribute('aria-label', '收起已保存密钥');
+        ui.secretInput.setAttribute('aria-expanded', 'true');
+        applyActiveOption(false);
+      }
+
+      function closeSavedList() {
+        if (!savedOpen) return;
+        savedOpen = false;
+        activeOptionIndex = -1;
+        ui.savedPop.hidden = true;
+        ui.savedToggle.setAttribute('aria-expanded', 'false');
+        ui.savedToggle.setAttribute('aria-label', '展开已保存密钥');
+        ui.secretInput.setAttribute('aria-expanded', 'false');
+        ui.secretInput.removeAttribute('aria-activedescendant');
+        const items = ui.savedList.querySelectorAll('.saved-item.active');
+        for (let i = 0; i < items.length; i += 1) items[i].classList.remove('active');
+      }
+
+      function moveActiveOption(delta) {
+        if (!savedOpen) openSavedList();
+        if (keys.length === 0) {
+          activeOptionIndex = -1;
+          applyActiveOption(false);
+          return;
+        }
+        if (activeOptionIndex < 0 || activeOptionIndex >= keys.length) {
+          activeOptionIndex = delta > 0 ? 0 : keys.length - 1;
+        } else {
+          activeOptionIndex = (activeOptionIndex + delta + keys.length) % keys.length;
+        }
+        applyActiveOption(true);
+      }
+
+      /* ============================================================
+       * Copy to clipboard
+       * ============================================================ */
+
+      async function writeClipboard(text) {
+        try {
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(text);
+            return true;
+          }
+        } catch (error) {
+          // Fall through to the legacy copy path.
+        }
+        try {
+          const previous = document.activeElement;
+          const helper = document.createElement('textarea');
+          helper.value = text;
+          helper.setAttribute('readonly', '');
+          helper.style.position = 'fixed';
+          helper.style.top = '0';
+          helper.style.left = '-9999px';
+          helper.style.opacity = '0';
+          document.body.appendChild(helper);
+          helper.focus();
+          helper.select();
+          helper.setSelectionRange(0, text.length);
+          const ok = document.execCommand('copy');
+          helper.remove();
+          if (previous && typeof previous.focus === 'function') {
+            previous.focus({ preventScroll: true });
+          }
+          return ok;
+        } catch (error) {
+          return false;
+        }
+      }
+
+      async function copyCode(kind) {
+        const owner = active;
+        if (!owner) return;
+
+        let now = Date.now() / 1000;
+        let counter = Math.floor(now / PERIOD);
+        let remaining = PERIOD - (now - counter * PERIOD);
+        if (kind === 'next' && remaining <= NEXT_COPY_GUARD_SECONDS) {
+          showToast('下一码即将生效，请稍候再复制');
+          tick();
+          return;
+        }
+
+        try {
+          const key = await owner.keyPromise;
+          now = Date.now() / 1000;
+          counter = Math.floor(now / PERIOD);
+          remaining = PERIOD - (now - counter * PERIOD);
+          if (kind === 'next' && remaining <= NEXT_COPY_GUARD_SECONDS) {
+            showToast('下一码即将生效，请稍候再复制');
+            tick();
+            return;
+          }
+          const code = await hotpFromKey(key, kind === 'current' ? counter : counter + 1);
+          if (active !== owner) return;
+          const ok = await writeClipboard(code);
+          if (!ok) {
+            showToast('复制失败，请手动选择验证码');
+            return;
+          }
+          if (kind === 'current') {
+            showToast(remaining < 3 ? '已复制当前码，它即将失效' : '已复制当前码');
+          } else {
+            showToast('已复制下一码');
+          }
+        } catch (error) {
+          showToast('复制失败，请手动选择验证码');
+        }
+      }
+
+      function showToast(message) {
+        ui.toast.textContent = message;
+        ui.toast.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          ui.toast.classList.remove('show');
+        }, 2200);
+      }
+
+      /* ============================================================
+       * Settings dialog
+       * ============================================================ */
+
+      function setSettingsStatus(message, isError) {
+        clearTimeout(settingsStatusTimer);
+        ui.settingsStatus.textContent = message || '';
+        ui.settingsStatus.classList.toggle('error', Boolean(isError));
+        if (message) {
+          settingsStatusTimer = setTimeout(function () {
+            ui.settingsStatus.textContent = '';
+            ui.settingsStatus.classList.remove('error');
+          }, 5200);
+        }
+      }
+
+      function clearSettingsStatus() {
+        clearTimeout(settingsStatusTimer);
+        ui.settingsStatus.textContent = '';
+        ui.settingsStatus.classList.remove('error');
+      }
+
+      function clearThemeError() {
+        ui.themeError.hidden = true;
+        ui.themeError.textContent = '';
+        ui.themeHexInput.removeAttribute('aria-invalid');
+      }
+
+      function openSettings() {
+        if (ui.settingsDialog.open) return;
+        closeSavedList();
+        nameDrafts = new Map();
+        keys.forEach(function (key) { nameDrafts.set(key.secret, key.name); });
+        armedDelete = null;
+        ui.themeHexInput.value = settings.theme.toUpperCase();
+        ui.themeColorPicker.value = settings.theme;
+        clearThemeError();
+        ui.showValuesToggle.checked = settings.showValues;
+        clearSettingsStatus();
+        renderSettingsKeys();
+        document.body.classList.add('modal-open');
+        ui.settingsDialog.showModal();
+      }
+
+      function disarmDelete() {
+        if (!armedDelete) return;
+        const button = armedDelete.btn;
+        if (button && button.isConnected) {
+          button.textContent = '删除';
+          button.classList.remove('armed');
+          button.removeAttribute('aria-label');
+        }
+        armedDelete = null;
+      }
+
+      function renderSettingsKeys() {
+        armedDelete = null;
+        ui.settingsKeys.replaceChildren();
+        ui.settingsEmpty.hidden = keys.length > 0;
+        ui.keyCount.textContent = keys.length ? '共 ' + keys.length + ' 个' : '';
+
+        keys.forEach(function (key) {
+          if (!nameDrafts.has(key.secret)) nameDrafts.set(key.secret, key.name);
+
+          const card = document.createElement('div');
+          card.className = 'key-card';
+          card.dataset.secret = key.secret;
+
+          const valueRow = document.createElement('div');
+          valueRow.className = 'key-value-row';
+          const valueTag = document.createElement('span');
+          valueTag.className = 'key-field-tag';
+          valueTag.textContent = '密钥值';
+          const secretText = document.createElement('code');
+          secretText.className = 'key-secret' + (settings.showValues ? '' : ' is-masked');
+          if (settings.showValues) {
+            secretText.textContent = key.secret;
+          } else {
+            secretText.textContent = '••••••••';
+            secretText.title = '密钥值已隐藏';
+          }
+          valueRow.appendChild(valueTag);
+          valueRow.appendChild(secretText);
+
+          const editRow = document.createElement('div');
+          editRow.className = 'key-edit-row';
+
+          const nameInput = document.createElement('input');
+          nameInput.type = 'text';
+          nameInput.className = 'key-name-input';
+          nameInput.placeholder = '未命名密钥';
+          nameInput.maxLength = MAX_NAME_LENGTH;
+          nameInput.autocomplete = 'off';
+          nameInput.spellcheck = false;
+          nameInput.setAttribute('aria-label', '自定义名称');
+          nameInput.value = nameDrafts.get(key.secret);
+
+          const renameBtn = document.createElement('button');
+          renameBtn.type = 'button';
+          renameBtn.className = 'btn btn-accent btn-small rename-btn';
+          renameBtn.textContent = '重命名';
+          renameBtn.hidden = nameInput.value.trim() === key.name;
+
+          const deleteBtn = document.createElement('button');
+          deleteBtn.type = 'button';
+          deleteBtn.className = 'btn btn-danger btn-small delete-btn';
+          deleteBtn.textContent = '删除';
+
+          nameInput.addEventListener('input', function () {
+            nameDrafts.set(key.secret, nameInput.value);
+            renameBtn.hidden = nameInput.value.trim() === key.name;
+          });
+
+          nameInput.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              if (!renameBtn.hidden) renameBtn.click();
+            }
+          });
+
+          renameBtn.addEventListener('click', function () {
+            const trimmed = nameInput.value.trim();
+            if (trimmed === key.name) {
+              renameBtn.hidden = true;
+              return;
+            }
+            key.name = trimmed;
+            nameDrafts.set(key.secret, trimmed);
+            nameInput.value = trimmed;
+            renameBtn.hidden = true;
+            const ok = persist();
+            syncSelectedLabel();
+            renderSavedList();
+            setSettingsStatus(ok ? '名称已更新' : '名称已更新，但无法保存到本地存储', !ok);
+            nameInput.focus({ preventScroll: true });
+            nameInput.select();
+          });
+
+          deleteBtn.addEventListener('click', function () {
+            if (armedDelete && armedDelete.btn === deleteBtn) {
+              deleteKey(key.secret);
+              return;
+            }
+            if (armedDelete) disarmDelete();
+            armedDelete = { btn: deleteBtn, secret: key.secret };
+            deleteBtn.textContent = '确认删除？';
+            deleteBtn.classList.add('armed');
+            deleteBtn.setAttribute('aria-label', '再次点击确认删除该密钥');
+          });
+
+          deleteBtn.addEventListener('blur', function () {
+            if (armedDelete && armedDelete.btn === deleteBtn) disarmDelete();
+          });
+
+          editRow.appendChild(nameInput);
+          editRow.appendChild(renameBtn);
+          editRow.appendChild(deleteBtn);
+          card.appendChild(valueRow);
+          card.appendChild(editRow);
+          ui.settingsKeys.appendChild(card);
+        });
+      }
+
+      function deleteKey(secret) {
+        let index = -1;
+        for (let i = 0; i < keys.length; i += 1) {
+          if (keys[i].secret === secret) { index = i; break; }
+        }
+        if (index < 0) return;
+        keys.splice(index, 1);
+        nameDrafts.delete(secret);
+        armedDelete = null;
+
+        const wasActive = Boolean(active) && active.secret === secret;
+        if (wasActive) {
+          mode = 'typing';
+          active = null;
+          renderedCounter = null;
+          computeToken += 1;
+          codes = null;
+          ui.secretInput.value = '';
+          setInputHint('');
+          setActionState('hidden');
+          renderInactiveCodes();
+          tick();
+        }
+
+        const ok = persist();
+        renderSavedList();
+        renderSettingsKeys();
+
+        const nameInputs = ui.settingsKeys.querySelectorAll('.key-name-input');
+        if (nameInputs.length > 0) {
+          nameInputs[Math.min(index, nameInputs.length - 1)].focus({ preventScroll: true });
+        } else {
+          ui.closeSettings.focus();
+        }
+        setSettingsStatus(ok ? '密钥已删除' : '密钥已删除，但无法保存到本地存储', !ok);
+      }
+
+      function applyThemeFromInput() {
+        const hex = normalizeHex(ui.themeHexInput.value);
+        if (!hex) {
+          ui.themeError.textContent = '请输入有效的 6 位十六进制颜色值，例如 #4F46E5。';
+          ui.themeError.hidden = false;
+          ui.themeHexInput.setAttribute('aria-invalid', 'true');
+          ui.themeHexInput.focus();
+          return;
+        }
+        settings.theme = hex;
+        ui.themeHexInput.value = hex.toUpperCase();
+        ui.themeColorPicker.value = hex;
+        clearThemeError();
+        applyTheme(hex);
+        const ok = persist();
+        setSettingsStatus(ok ? '主题色已保存' : '主题色已应用，但无法保存到本地存储', !ok);
+      }
+
+      function onShowValuesChanged() {
+        settings.showValues = ui.showValuesToggle.checked;
+        const ok = persist();
+        syncSelectedLabel();
+        renderSavedList();
+        renderSettingsKeys();
+        setSettingsStatus(
+          ok
+            ? (settings.showValues ? '已开启密钥值显示' : '已关闭密钥值显示')
+            : '无法写入本地存储，改动可能不会保留',
+          !ok
+        );
+      }
+
+      /* ============================================================
+       * Export / import
+       * ============================================================ */
+
+      function pad2(value) {
+        return ('0' + value).slice(-2);
+      }
+
+      function fileTimestamp(date) {
+        return String(date.getFullYear()) + pad2(date.getMonth() + 1) + pad2(date.getDate()) +
+          '-' + pad2(date.getHours()) + pad2(date.getMinutes()) + pad2(date.getSeconds());
+      }
+
+      function buildExportData() {
+        return {
+          app: '离线TOTP验证器',
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          settings: { theme: settings.theme, showValues: settings.showValues },
+          keys: keys.map(function (key) { return { secret: key.secret, name: key.name }; })
+        };
+      }
+
+      function downloadViaAnchor(text, fileName) {
+        const blob = new Blob([text], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = fileName;
+        anchor.style.display = 'none';
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 3000);
+      }
+
+      async function exportData() {
+        if (exportBusy) return;
+        exportBusy = true;
+        try {
+          const text = JSON.stringify(buildExportData(), null, 2) + '\n';
+          const fileName = '离线TOTP验证器-备份-' + fileTimestamp(new Date()) + '.json';
+          if (typeof window.showSaveFilePicker === 'function') {
+            try {
+              const handle = await window.showSaveFilePicker({
+                suggestedName: fileName,
+                types: [{ description: 'TOTP 备份文件 (JSON)', accept: { 'application/json': ['.json'] } }]
+              });
+              const writable = await handle.createWritable();
+              await writable.write(text);
+              await writable.close();
+              setSettingsStatus('已导出 ' + keys.length + ' 个密钥。');
+              return;
+            } catch (error) {
+              if (error && error.name === 'AbortError') return;
+              // Non-cancel errors fall back to a browser download.
+            }
+          }
+          downloadViaAnchor(text, fileName);
+          setSettingsStatus('已导出 ' + keys.length + ' 个密钥（浏览器下载）。');
+        } catch (error) {
+          setSettingsStatus('导出失败，请重试。', true);
+        } finally {
+          exportBusy = false;
+        }
+      }
+
+      function mergeImportedData(payload) {
+        let list = null;
+        if (Array.isArray(payload)) {
+          list = payload;
+        } else if (payload && typeof payload === 'object' && Array.isArray(payload.keys)) {
+          list = payload.keys;
+        } else {
+          return { ok: false, error: '文件中没有找到密钥列表。' };
+        }
+
+        const imported = new Map();
+        let invalid = 0;
+        let repeatedInFile = 0;
+        let total = 0;
+
+        for (let i = 0; i < list.length; i += 1) {
+          total += 1;
+          const item = list[i];
+          let rawSecret = null;
+          let name = '';
+          if (typeof item === 'string') {
+            rawSecret = item;
+          } else if (item && typeof item === 'object' && typeof item.secret === 'string') {
+            rawSecret = item.secret;
+            if (typeof item.name === 'string') name = item.name.trim().slice(0, MAX_NAME_LENGTH);
+          }
+          if (rawSecret === null) { invalid += 1; continue; }
+          const secret = canonicalSecret(rawSecret);
+          if (!secret) { invalid += 1; continue; }
+          if (imported.has(secret)) { repeatedInFile += 1; continue; }
+          imported.set(secret, name);
+        }
+
+        if (total > 0 && imported.size === 0) {
+          return { ok: false, error: '没有可导入的有效密钥，请检查文件内容。' };
+        }
+
+        let added = 0;
+        let named = 0;
+        let duplicates = 0;
+        imported.forEach(function (name, secret) {
+          const existing = findKey(secret);
+          if (existing) {
+            if (!existing.name && name) {
+              const oldName = existing.name;
+              existing.name = name;
+              named += 1;
+              if (nameDrafts.has(secret) && nameDrafts.get(secret) === oldName) {
+                nameDrafts.set(secret, name);
+              }
+            } else {
+              duplicates += 1;
+            }
+          } else {
+            keys.push({ secret: secret, name: name });
+            nameDrafts.set(secret, name);
+            added += 1;
+          }
+        });
+
+        let settingsRestored = false;
+        if (!Array.isArray(payload) && payload.settings && typeof payload.settings === 'object') {
+          if (typeof payload.settings.theme === 'string') {
+            const theme = normalizeHex(payload.settings.theme);
+            if (theme) { settings.theme = theme; settingsRestored = true; }
+          }
+          if (typeof payload.settings.showValues === 'boolean') {
+            settings.showValues = payload.settings.showValues;
+            settingsRestored = true;
+          }
+        }
+
+        const skipped = duplicates + repeatedInFile;
+        let message = '已导入：新增 ' + added + ' 个密钥';
+        if (named) message += '，补充 ' + named + ' 个名称';
+        if (skipped) message += '，跳过 ' + skipped + ' 个重复项';
+        if (invalid) message += '，忽略 ' + invalid + ' 个无效项';
+        if (settingsRestored) message += '，并恢复文件中的设置';
+        message += '。';
+        return { ok: true, message: message };
+      }
+
+      async function processImportFile(file) {
+        let payload;
+        try {
+          if (!file || file.size > 2 * 1024 * 1024) throw new Error('File is too large');
+          const text = await file.text();
+          payload = JSON.parse(text);
+        } catch (error) {
+          setSettingsStatus('导入失败：无法读取有效的 JSON 备份文件。', true);
+          return;
+        }
+
+        const result = mergeImportedData(payload);
+        if (!result.ok) {
+          setSettingsStatus('导入失败：' + result.error, true);
+          return;
+        }
+
+        applyTheme(settings.theme);
+        ui.themeHexInput.value = settings.theme.toUpperCase();
+        ui.themeColorPicker.value = settings.theme;
+        ui.showValuesToggle.checked = settings.showValues;
+        clearThemeError();
+        syncSelectedLabel();
+        renderSavedList();
+        renderSettingsKeys();
+        const ok = persist();
+        setSettingsStatus(result.message + (ok ? '' : ' 无法写入本地存储。'), !ok);
+      }
+
+      /* ============================================================
+       * Event wiring and startup
+       * ============================================================ */
+
+      function bindEvents() {
+        ui.secretInput.addEventListener('input', function () {
+          if (savedOpen) closeSavedList();
+          mode = 'typing';
+          active = null;
+          renderedCounter = null;
+          computeToken += 1;
+          codes = null;
+          renderInactiveCodes();
+          refreshTypingState();
+          tick();
+        });
+
+        ui.secretInput.addEventListener('focus', function () {
+          if (mode !== 'typing') ui.secretInput.select();
+        });
+
+        ui.secretInput.addEventListener('keydown', function (event) {
+          if (event.isComposing || event.keyCode === 229) return;
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            moveActiveOption(event.key === 'ArrowDown' ? 1 : -1);
+            return;
+          }
+          if (event.key === 'Tab') {
+            if (savedOpen) closeSavedList();
+            return;
+          }
+          if (event.key === 'Enter') {
+            if (savedOpen && activeOptionIndex >= 0 && keys[activeOptionIndex]) {
+              event.preventDefault();
+              selectSaved(keys[activeOptionIndex].secret);
+              return;
+            }
+            event.preventDefault();
+            if (mode === 'typing') confirmTyping();
+            else if (mode === 'confirmed') addConfirmedKey();
+          }
+        });
+
+        ui.inputAction.addEventListener('click', function () {
+          if (mode === 'typing') confirmTyping();
+          else if (mode === 'confirmed') addConfirmedKey();
+        });
+
+        ui.savedToggle.addEventListener('click', function () {
+          if (savedOpen) closeSavedList();
+          else openSavedList();
+          ui.secretInput.focus({ preventScroll: true });
+        });
+
+        ui.savedList.addEventListener('click', function (event) {
+          const target = event.target;
+          const item = target && typeof target.closest === 'function' ? target.closest('.saved-item') : null;
+          if (!item) return;
+          selectSaved(item.dataset.secret);
+        });
+
+        document.addEventListener('pointerdown', function (event) {
+          if (savedOpen && !ui.secretCombo.contains(event.target)) closeSavedList();
+        }, true);
+
+        document.addEventListener('keydown', function (event) {
+          if (event.key === 'Escape' && savedOpen) {
+            closeSavedList();
+            ui.secretInput.focus({ preventScroll: true });
+          }
+        });
+
+        ui.copyCurrent.addEventListener('click', function () { copyCode('current'); });
+        ui.copyNext.addEventListener('click', function () { copyCode('next'); });
+
+        ui.openSettings.addEventListener('click', openSettings);
+        ui.closeSettings.addEventListener('click', function () { ui.settingsDialog.close(); });
+        ui.settingsDialog.addEventListener('click', function (event) {
+          if (event.target === ui.settingsDialog) ui.settingsDialog.close();
+        });
+        ui.settingsDialog.addEventListener('keydown', function (event) {
+          if (event.key !== 'Tab') return;
+          const focusables = Array.prototype.filter.call(
+            ui.settingsDialog.querySelectorAll('button:not([disabled]):not([hidden]), input:not([disabled]):not([type="hidden"])'),
+            function (element) { return element.getClientRects().length > 0; }
+          );
+          if (focusables.length === 0) {
+            event.preventDefault();
+            return;
+          }
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (event.shiftKey) {
+            if (document.activeElement === first || !ui.settingsDialog.contains(document.activeElement)) {
+              event.preventDefault();
+              last.focus();
+            }
+          } else if (document.activeElement === last || !ui.settingsDialog.contains(document.activeElement)) {
+            event.preventDefault();
+            first.focus();
+          }
+        });
+        ui.settingsDialog.addEventListener('close', function () {
+          document.body.classList.remove('modal-open');
+          nameDrafts = new Map();
+          armedDelete = null;
+          clearSettingsStatus();
+          clearThemeError();
+        });
+
+        ui.themeColorPicker.addEventListener('input', function () {
+          ui.themeHexInput.value = ui.themeColorPicker.value.toUpperCase();
+          clearThemeError();
+        });
+
+        ui.themeHexInput.addEventListener('input', function () {
+          const hex = normalizeHex(ui.themeHexInput.value);
+          if (hex) {
+            ui.themeColorPicker.value = hex;
+            clearThemeError();
+          }
+        });
+
+        ui.themeHexInput.addEventListener('keydown', function (event) {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            applyThemeFromInput();
+          }
+        });
+
+        ui.themeConfirm.addEventListener('click', applyThemeFromInput);
+        ui.showValuesToggle.addEventListener('change', onShowValuesChanged);
+        ui.exportBtn.addEventListener('click', exportData);
+
+        ui.importBtn.addEventListener('click', function () {
+          ui.importFileInput.value = '';
+          ui.importFileInput.click();
+        });
+
+        ui.importFileInput.addEventListener('change', async function () {
+          const file = ui.importFileInput.files && ui.importFileInput.files[0];
+          if (!file) return;
+          try {
+            await processImportFile(file);
+          } finally {
+            ui.importFileInput.value = '';
+          }
+        });
+
+        document.addEventListener('visibilitychange', function () {
+          if (!document.hidden) tick();
+        });
+        window.addEventListener('focus', tick);
+        window.addEventListener('pageshow', tick);
+      }
+
+      function init() {
+        loadState();
+        applyTheme(settings.theme);
+        renderSavedList();
+        renderInactiveCodes();
+        setInputHint('');
+        setActionState('hidden');
+        bindEvents();
+        tick();
+        setInterval(tick, 200);
+        ui.secretInput.focus({ preventScroll: true });
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
